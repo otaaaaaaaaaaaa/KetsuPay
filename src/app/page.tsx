@@ -1,10 +1,69 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, History, QrCode, ScanLine, Wallet } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import AuthControls from "./auth-controls";
+
+type HomeUser = {
+  id: string;
+  displayName: string;
+};
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState("ホーム");
+  const [user, setUser] = useState<HomeUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get("login_error");
+    if (error) {
+      setAuthError("ログインを完了できませんでした。設定を確認して、もう一度お試しください。");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !key) {
+      setAuthReady(true);
+      return;
+    }
+
+    const supabase = createClient();
+
+    const loadUser = async () => {
+      const { data } = await supabase.auth.getUser();
+      if (data.user) {
+        const metadata = data.user.user_metadata ?? {};
+        const displayName = String(metadata.display_name ?? metadata.name ?? metadata.full_name ?? "LINEユーザー");
+        setUser({ id: data.user.id, displayName });
+      } else {
+        setUser(null);
+      }
+      setAuthReady(true);
+    };
+
+    void loadUser();
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const metadata = session.user.user_metadata ?? {};
+        const displayName = String(metadata.display_name ?? metadata.name ?? metadata.full_name ?? "LINEユーザー");
+        setUser({ id: session.user.id, displayName });
+      } else {
+        setUser(null);
+      }
+      setAuthReady(true);
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  const supabaseConfigured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-[#fff8f7] pb-24">
@@ -24,7 +83,20 @@ export default function Home() {
           <span className="text-5xl font-black tabular-nums">---</span>
           <span className="text-lg font-bold">ケツ</span>
         </div>
-        <p className="mt-3 text-xs text-white/75">ログインすると残高が表示されます</p>
+        <p className="mt-3 text-xs text-white/75">
+          {user ? "残高表示機能は次の実装で接続します" : "LINEログインするとアカウントを利用できます"}
+        </p>
+      </section>
+
+      <section className="mx-5 mt-5 rounded-2xl border border-rose-100 bg-white p-5">
+        {!supabaseConfigured ? (
+          <p className="text-center text-sm text-gray-500">Supabaseの公開URLと公開キーを設定するとログインできます。</p>
+        ) : !authReady ? (
+          <p className="text-center text-sm text-gray-400">ログイン状態を確認中...</p>
+        ) : (
+          <AuthControls signedIn={Boolean(user)} displayName={user?.displayName} />
+        )}
+        {authError && <p role="alert" className="mt-3 text-center text-xs text-red-600">{authError}</p>}
       </section>
 
       <section className="mt-7 grid grid-cols-2 gap-3 px-5">

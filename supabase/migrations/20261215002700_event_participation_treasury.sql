@@ -102,3 +102,14 @@ alter table public.ledger_entries
     'admin_grant','activity_reward','transfer','virtual_tap','reversal',
     'event_fee','event_reward'
   ]::text[]));
+
+-- Authenticated users can view open events and their own registrations only.
+drop policy if exists events_read_open on public.events;
+create policy events_read_open on public.events
+for select to authenticated
+using (status = 'open');
+
+drop policy if exists event_registrations_read_own on public.event_registrations;
+create policy event_registrations_read_own on public.event_registrations
+for select to authenticated
+using ((select auth.uid()) = user_id);
